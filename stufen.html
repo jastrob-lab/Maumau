@@ -41,12 +41,19 @@ h1{font-size:40px;margin:0;line-height:1.1}small{opacity:.8}
 #pbtn{display:grid;gap:8px;text-align:center;position:sticky;bottom:8px}#pseats{display:grid;gap:10px}#pbtn button{box-shadow:0 2px 10px #0008}
 #pick{position:fixed;inset:0;background:#000d;display:grid;place-content:center;gap:16px;text-align:center;font-size:24px}#pick div{display:grid;gap:12px;min-width:220px}
 @media(orientation:portrait){#seats{grid-template-columns:repeat(2,1fr)}#groups{--w:min(5.6vw,50px)}}
+/* Namen links, Tisch rechts */
+#host{display:grid;grid-template-columns:clamp(170px,20vw,250px) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto auto auto;column-gap:14px}
+#host>*{grid-column:2;min-width:0}
+#host>#seats{grid-column:1;grid-row:1/-1;display:flex;flex-direction:column;gap:10px;min-height:0}
+#seats .seat{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;justify-content:center}
+#mid,#board{min-height:0}#board{gap:8px}#piles{--w:min(9vw,11vh,100px)}
+.row{margin-bottom:10px}
 </style></head><body>
 <div id="start" class="col"><h1>Gude Stufen</h1><div>Das iPad ist der Tisch, die Karten sind auf den Handys.</div>
 <div id="warn" hidden>Diese Datei muss über eine Webadresse (https) geöffnet werden, sonst können die Handys sie nicht erreichen.</div>
 <div id="opts" style="display:grid;gap:14px"><button id="new" class="p">Neuen Tisch eröffnen (iPad)</button><button id="resume" hidden>Letzten Tisch fortsetzen</button>
 <input id="cin" placeholder="Code vom iPad" autocapitalize="characters" autocomplete="off" aria-label="Code vom iPad"><button id="enter">Mit dem Handy mitspielen</button><small id="cerr"></small></div>
-<details><summary>So geht’s</summary><p>Jeder hat 10 Karten. In deinem Zug: 1 Karte ziehen, wenn möglich deine Stufe auslegen oder Karten anlegen, 1 Karte abwerfen.</p><p>Anlegen darfst du erst, wenn deine eigene Stufe liegt. Wer keine Karten mehr hat, beendet die Runde. Nur wer ausgelegt hat, steigt auf. Reihen dürfen verschiedene Farben haben.</p><p>Joker ersetzt jede Zahl und Farbe, jede Gruppe braucht aber mindestens eine Zahlenkarte. Aussetzen: Du bestimmst, wer eine Runde aussetzt.</p><p>Strafpunkte: 1–9 je 5, 10–12 je 10, Aussetzen 15, Joker 25. Wer zuerst alle Stufen hat, gewinnt, bei Gleichstand die wenigsten Punkte.</p></details></div>
+<details><summary>So geht’s</summary><p>Jeder hat 10 Karten. In deinem Zug: 1 Karte ziehen, wenn möglich deine Stufe auslegen oder Karten anlegen, 1 Karte abwerfen.</p><p>Anlegen darfst du erst, wenn deine eigene Stufe liegt. Du darfst auch mehr Gruppen derselben Art auslegen, z. B. ein viertes Paar, gleich mit der Stufe oder später. Überzählige gleiche Karten kannst du anlegen, auch mehrere auf einmal. Wer keine Karten mehr hat, beendet die Runde. Nur wer ausgelegt hat, steigt auf. Reihen dürfen verschiedene Farben haben.</p><p>Joker ersetzt jede Zahl und Farbe, jede Gruppe braucht aber mindestens eine Zahlenkarte. Aussetzen: Du bestimmst, wer eine Runde aussetzt.</p><p>Strafpunkte: 1–9 je 5, 10–12 je 10, Aussetzen 15, Joker 25. Wer zuerst alle Stufen hat, gewinnt, bei Gleichstand die wenigsten Punkte.</p></details></div>
 <div id="host" hidden><div id="seats"></div><div id="info"></div><div id="mid"><div id="lobby" style="display:flex;gap:30px;align-items:center;flex-wrap:wrap;justify-content:center"><div id="qr"></div><div><small>oder Code eingeben</small><div class="code" id="code"></div></div></div>
 <div id="modes"><button data-m="kurz">Kurz: 5 Stufen</button><button data-m="voll">Lang: 10 Stufen</button></div>
 <div id="board" hidden><div id="piles"><div class="card back" id="deck"></div><div class="card" id="top"></div></div><div id="groups"></div></div></div><div id="bar"><button id="go" class="p"></button><button id="toLobby">Zur Platzwahl</button></div><div id="tip"></div><div id="net"></div></div>
@@ -2435,6 +2442,19 @@ function best(h,reqs){
  return res}
 const solve=(h,stage)=>{const r=best(h,STAGES[stage][1]);return r.miss?null:r.groups};
 const exact=(sel,stage)=>sel.length===STAGES[stage][1].reduce((a,q)=>a+q.n,0)?solve(sel,stage):null;
+// auslegen: Stufe (falls noch offen) plus beliebig viele weitere Gruppen derselben Art; Restkarten werden dort angelegt
+function addAll(g,cards,end){const h={...g,cards:[...g.cards]},rest=[...cards];
+ while(rest.length){const k=rest.findIndex(c=>fits(h,c).length);if(k<0)return null;const c=rest.splice(k,1)[0],e=fits(h,c),to=e.includes(end)?end:e.at(-1);
+  if(to==='lo'){h.cards.unshift(c);h.lo--}else h.cards.push(c)}
+ return h}
+function layable(sel,stage,done){const reqs=STAGES[stage][1],must=done?[]:reqs;
+ const append=(gs,rest)=>{let out=gs.slice();for(const c of rest.slice().sort((a,b)=>joker(a)-joker(b)||val(a)-val(b))){const k=out.findIndex(g=>fits(g,c).length);if(k<0)return null;out[k]=addAll(out[k],[c])}return out};
+ return (function go(rest,i,gs){
+  const next=q=>{for(const o of options(rest,q)){if(o.miss)continue;const r=go(rest.filter(c=>!o.use.includes(c)),i+1,[...gs,o.g]);if(r)return r}return null};
+  if(i<must.length)return next(must[i]);
+  for(const q of reqs){const r=next(q);if(r)return r}
+  return gs.length?append(gs,rest):null})(sel,0,[])}
+function extra(h,stage){for(const q of STAGES[stage][1]){const o=options(h,q).find(o=>!o.miss);if(o)return o.use}return null}
 function fits(g,c){
  if(skipc(c))return[];
  if(g.t==='s')return joker(c)||val(c)===g.v?['x']:[];
@@ -2476,14 +2496,13 @@ function act(G,i,a){
   G.drew=true;G.rev++;return true}
  if(!G.drew)return false;
  if(a.act==='undo'){if(!G.undo.length)return false;const u=JSON.parse(G.undo.pop());s.hand=u.hand;G.groups=u.groups;s.done=u.done;G.msg=u.msg;G.rev++;return true}
- if(a.act==='lay'){if(s.done||!Array.isArray(a.cards)||new Set(a.cards).size!==a.cards.length||!a.cards.every(c=>s.hand.includes(c)))return false;
-  const gs=exact(a.cards,stageOf(G,i));if(!gs)return false;snap(G,i);
-  gs.forEach(g=>G.groups.push({...g,owner:i}));s.hand=s.hand.filter(c=>!a.cards.includes(c));s.done=true;G.rev++;G.msg=s.name+' legt die Stufe aus!';
+ if(a.act==='lay'){if(!Array.isArray(a.cards)||new Set(a.cards).size!==a.cards.length||!a.cards.every(c=>s.hand.includes(c)))return false;
+  const gs=layable(a.cards,stageOf(G,i),s.done);if(!gs)return false;snap(G,i);
+  gs.forEach(g=>G.groups.push({...g,owner:i}));s.hand=s.hand.filter(c=>!a.cards.includes(c));G.msg=s.name+(s.done?' legt weitere Karten aus':' legt die Stufe aus!');s.done=true;G.rev++;
   if(!s.hand.length)finish(G,i);return true}
- if(a.act==='add'){const g=G.groups[a.g];if(!s.done||!g||!s.hand.includes(a.card))return false;const e=fits(g,a.card);if(!e.length)return false;
-  const end=e.includes(a.end)?a.end:e.at(-1);snap(G,i);
-  if(end==='lo'){g.cards.unshift(a.card);g.lo--}else g.cards.push(a.card);
-  s.hand.splice(s.hand.indexOf(a.card),1);G.rev++;G.msg=s.name+' legt an';if(!s.hand.length)finish(G,i);return true}
+ if(a.act==='add'){const g=G.groups[a.g],cs=a.cards||[a.card];if(!s.done||!g||!cs.length||new Set(cs).size!==cs.length||!cs.every(c=>s.hand.includes(c)))return false;
+  const h=addAll(g,cs,a.end);if(!h)return false;snap(G,i);G.groups[a.g]=h;
+  s.hand=s.hand.filter(c=>!cs.includes(c));G.rev++;G.msg=s.name+' legt an';if(!s.hand.length)finish(G,i);return true}
  if(a.act==='discard'){const k=s.hand.indexOf(a.card);if(k<0)return false;
   const last=s.hand.length===1,t=targets(G,i);
   if(skipc(a.card)&&!last&&t.length&&!t.includes(a.target))return false;
@@ -2508,6 +2527,7 @@ function bot(G,i){
   return{act:'draw',from:take?'pile':'deck'}}
  if(!s.done){const gs=solve(h,st);if(gs)return{act:'lay',cards:gs.flatMap(g=>g.cards)}}
  else for(const c of h){const g=G.groups.findIndex(g=>fits(g,c).length);if(g>=0)return{act:'add',card:c,g}}
+ if(s.done){const x=extra(h,st);if(x)return{act:'lay',cards:x}}
  const sk=h.find(skipc),t=targets(G,i).sort((a,b)=>G.seats[b].step-G.seats[a].step||G.seats[a].hand.length-G.seats[b].hand.length);
  if(sk!==undefined)return{act:'discard',card:sk,target:t[0]};
  let pick=null,bs=1e18;
@@ -2560,7 +2580,10 @@ async function host(saved){
    $('#groups').innerHTML=G.seats.map((s,i)=>{const gs=G.groups.filter(g=>g.owner===i);return gs.length?`<div class="row"><div class="who">${esc(s.name)}</div>${gs.map(g=>`<div class="grp"><small>${glabel(g)}</small><div>${g.cards.map(card).join('')}</div></div>`).join('')}</div>`:''}).join('')}
   $('#go').hidden=P;$('#go').textContent=L?'Spiel starten':G.phase==='end'?'Nächste Runde':'Neues Spiel';$('#go').disabled=G.seats.filter(s=>s.type!=='none').length<2;
   $('#tip').textContent=L?'Auf einen Platz tippen: Computer oder frei':P?'Handy weg? Auf den Platz tippen, dann spielt der Computer weiter.':'';
-  $('#toLobby').hidden=L}
+  $('#toLobby').hidden=L;
+  if(!L)fit()}
+ function fit(){const g=$('#groups');let w=64;g.style.setProperty('--w',w+'px');while(w>22&&(g.scrollHeight>g.clientHeight||g.scrollWidth>g.clientWidth))g.style.setProperty('--w',(w-=2)+'px')}
+ addEventListener('resize',()=>draw());
  $('#seats').onclick=e=>{const b=e.target.closest('.seat');if(!b)return;const s=G.seats[+b.dataset.i];
   if(G.phase==='play'){if(s.type!=='human')return;s.auto=!s.auto}
   else if(G.phase==='lobby'){if(s.type==='bot')s.type='none';else Object.assign(s,{type:'bot',name:BOT[+b.dataset.i],id:null,auto:false})}else return;G.rev++;changed()};
@@ -2601,10 +2624,11 @@ async function phone(code){
    $('#goal').innerHTML=m.step>=total?'Alle Stufen geschafft ★':`Stufe ${m.step+1}/${total}: <b>${STAGES[st][0]}</b>${m.done?' ✓ ausgelegt':''}`;
    $('#ptop').innerHTML=`${S.top===undefined?'':card(S.top)}<div>${esc(S.msg)}<br><small>${S.seats.map((s,i)=>i===me||s.type==='none'?'':esc(s.name)+': Stufe '+Math.min(s.step+1,total)+', '+s.n+' Karten').filter(Boolean).join(' · ')}</small></div>`;
    const one=sel.length===1?sel[0]:null,can=mine&&S.drew&&!pend;
-   $('#tbl').innerHTML=S.groups.map((g,i)=>{const e=can&&m.done&&one!==null?fits(g,one):[],who=g.owner===me?'Du':esc(S.seats[g.owner].name),t=`${who}: ${glabel(g)}`;
+   $('#tbl').innerHTML=S.groups.map((g,i)=>{const e=!(can&&m.done&&sel.length)?[]:one!==null?fits(g,one):addAll(g,sel)?['x']:[],who=g.owner===me?'Du':esc(S.seats[g.owner].name),t=`${who}: ${glabel(g)}`;
      if(!e.length)return`<span>${t}</span>`;return e.map(end=>btn('add','Anlegen bei '+t+(e.length>1?(end==='lo'?' (vorne)':' (hinten)'):''),1,`data-g="${i}" data-e="${end}"`)).join('')}).join('');
    if(can){
-    if(!m.done){if(exact(sel,st))h+=btn('lay','Stufe auslegen',1);else if(solve(S.hand,st))h+=btn('hint','Stufe ist möglich! Karten markieren',0)}
+    if(sel.length&&layable(sel,st,m.done))h+=btn('lay',m.done?'Als neue Gruppe auslegen':'Stufe auslegen',1);
+    if(!m.done){if(layable(sel,st,false));else if(solve(S.hand,st))h+=btn('hint','Stufe ist möglich! Karten markieren',0)}
     if(one!==null)h+=btn('discard',cname(one)+' abwerfen',0);
     else if(!sel.length)h+='<small>Karte antippen zum Abwerfen oder Anlegen</small>';
     if(S.undo)h+=btn('undo','Zurück',0)}
@@ -2624,7 +2648,7 @@ async function phone(code){
   if(a==='undo'){sel=[];go({act:'undo'})}
   if(a==='hint'){sel=solve(S.hand,S.seats[S.me].stage).flatMap(g=>g.cards);draw()}
   if(a==='lay'){const cards=sel;sel=[];go({act:'lay',cards})}
-  if(a==='add'){const v=sel[0];sel=[];go({act:'add',card:v,g:+x.dataset.g,end:x.dataset.e})}
+  if(a==='add'){const[v,...rest]=sel;sel=[];go({act:'add',cards:[v,...rest],g:+x.dataset.g,end:x.dataset.e})}
   if(a==='discard'){const v=sel[0],t=S.seats.map((s,j)=>j).filter(j=>j!==S.me&&S.seats[j].type!=='none'&&!S.seats[j].skip);
    if(skipc(v)&&S.hand.length>1&&t.length>1){$('#pick div').innerHTML=t.map(j=>`<button data-j="${j}">${esc(S.seats[j].name)}</button>`).join('')+'<button data-j="-1">Abbrechen</button>';$('#pick').hidden=false;
     $('#pick').onclick=w=>{const y=w.target.closest('[data-j]');if(!y)return;$('#pick').hidden=true;if(+y.dataset.j>=0){sel=[];go({act:'discard',card:v,target:+y.dataset.j})}}}
